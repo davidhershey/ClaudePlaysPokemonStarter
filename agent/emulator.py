@@ -328,6 +328,96 @@ class Emulator:
 
         return bottom_sprite_tiles
 
+    def _wait_until_stable(self, check_interval_frames: int = 20, max_checks: int = 15, stable_needed: int = 2) -> tuple[int, int, int, bool]:
+        """
+        Advances the emulator in small intervals until coordinates stop changing.
+
+        Returns a tuple: (final_x, final_y, total_checks, stabilized).
+        """
+        last = self.get_coordinates()
+        stable_count = 0
+        total_checks = 0
+        while total_checks < max_checks:
+            self.tick(check_interval_frames)
+            cur = self.get_coordinates()
+            total_checks += 1
+            if cur == last:
+                stable_count += 1
+                if stable_count >= stable_needed:
+                    return cur[0], cur[1], total_checks, True
+            else:
+                stable_count = 0
+                last = cur
+        return last[0], last[1], total_checks, False
+
+    def execute_path_with_checks(self, path: list[str]) -> dict:
+        """
+        Executes a navigation path with position checking after each move.
+        Stops if unexpected movement is detected (e.g., from spin tiles).
+        
+        Args:
+            path: A list of movement directions to execute.
+            
+        Returns:
+            dict: Result containing 'completed' (bool), 'steps_completed' (int), and 'message' (str).
+        """
+        if not path:
+            return {"completed": True, "steps_completed": 0, "message": "No path to execute"}
+        
+        # Get initial coordinates from memory
+        initial_coords = self.get_coordinates()
+        last_x, last_y = initial_coords
+        steps_completed = 0
+        
+        for i, direction in enumerate(path):
+            # Calculate expected position after this move
+            expected_x, expected_y = last_x, last_y
+            if direction == "up":
+                expected_y -= 1
+            elif direction == "down":
+                expected_y += 1
+            elif direction == "left":
+                expected_x -= 1
+            elif direction == "right":
+                expected_x += 1
+            
+            # Execute the move
+            self.press_buttons([direction], True)
+            steps_completed += 1
+            
+            # Get actual coordinates immediately after the move
+            actual_x, actual_y = self.get_coordinates()
+            
+            # Check if we moved as expected
+            if (actual_x, actual_y) != (expected_x, expected_y):
+                # Calculate how far we actually moved
+                dx = actual_x - last_x
+                dy = actual_y - last_y
+
+                # If blocked, report immediately
+                if dx == 0 and dy == 0:
+                    return {
+                        "completed": False,
+                        "steps_completed": steps_completed,
+                        "message": f"Movement blocked after step {steps_completed} (tried to move {direction})",
+                    }
+
+                # Otherwise, wait until stabilized and then report the final position
+                final_x, final_y, _, _ = self._wait_until_stable()
+                return {
+                    "completed": False,
+                    "steps_completed": steps_completed,
+                    "message": (
+                        f"Probable forced movement after step {steps_completed} (tried to move {direction}). "
+                        f"Moved from ({last_x}, {last_y}) to ({final_x}, {final_y})"
+                    ),
+                }
+
+            # Update last known position for next iteration
+            last_x, last_y = actual_x, actual_y
+            
+        return {"completed": True, "steps_completed": steps_completed, "message": "Path executed successfully"}
+
     def find_path(self, target_row: int, target_col: int) -> tuple[str, list[str]]:
         """
         Finds the most efficient path from the player's current position (4,4) to the target position.
