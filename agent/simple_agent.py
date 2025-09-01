@@ -166,9 +166,15 @@ class SimpleAgent:
             
             status, path = self.emulator.find_path(row, col)
             if path:
-                for direction in path:
-                    self.emulator.press_buttons([direction], True)
-                result = f"Navigation successful: followed path with {len(path)} steps"
+                nav_result = self.emulator.execute_path_with_checks(path)
+                logger.info(f"[Navigation Result] {nav_result}")
+                if nav_result["completed"]:
+                    result = f"Navigation successful: followed a path of {len(path)} steps"
+                else:
+                    result = (
+                        f"Navigation interrupted: {nav_result['message']}. "
+                        f"Completed {nav_result['steps_completed']} of {len(path)} steps"
+                    )
             else:
                 result = f"Navigation failed: {status}"
             
